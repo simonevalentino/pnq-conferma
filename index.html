@@ -1,0 +1,50 @@
+<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><meta name="robots" content="noindex">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src https: http://localhost:*; worker-src 'self'">
+<title>Conferma pnq</title><style>
+:root{color-scheme:light dark}body{font:17px/1.5 system-ui,sans-serif;max-width:34rem;margin:0 auto;padding:24px 20px}
+h1{font-size:1.4rem;margin:0 0 12px}pre{font:14px/1.5 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid #8886;border-radius:10px;padding:14px;max-height:45vh;overflow:auto}
+button{font:600 17px system-ui;width:100%;min-height:52px;border-radius:12px;border:0;margin-top:12px;background:#1f6fb5;color:#fff}
+#no{background:none;color:inherit;border:1px solid #8888}button:disabled{opacity:.5}[hidden]{display:none}</style></head><body>
+<h1 id="t">Conferma pnq</h1><p id="m"></p><pre id="q" hidden></pre><button id="ok" hidden></button><button id="no" hidden>Rifiuta</button>
+<script>
+const $=i=>document.getElementById(i),E=new TextEncoder,D=new TextDecoder;
+const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+const un=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
+const mac=async(k,t)=>b64(await crypto.subtle.sign('HMAC',await crypto.subtle.importKey('raw',un(k),{name:'HMAC',hash:'SHA-256'},false,['sign']),E.encode(t)));
+const dico=(t,m)=>{$('t').textContent=t;$('m').textContent=m};
+const fine=(t,m)=>{dico(t,m);$('ok').hidden=$('no').hidden=true};
+async function manda(c,o){const r=await fetch(c.s+'/'+c.c+'-r',{method:'POST',body:JSON.stringify(o)});if(!r.ok)throw Error('invio non riuscito')}
+function premi(b,f){b.hidden=false;b.onclick=async()=>{$('ok').disabled=$('no').disabled=true;try{await f()}catch(e){$('m').textContent='Non riuscito: '+(e.name==='NotAllowedError'?'impronta annullata o non letta':e.message)+'. Riprova, oppure usa il codice a 6 cifre.'}$('ok').disabled=$('no').disabled=false}}
+async function avvia(){
+ const p=new URLSearchParams(location.hash.slice(1));
+ if(p.get('i')){
+  const c=JSON.parse(D.decode(un(p.get('i'))));
+  dico('Attiva l\u2019impronta','Da ora potrai confermare le modifiche di pnq con l\u2019impronta di questo telefono.');
+  $('ok').textContent='Attiva';premi($('ok'),async()=>{
+   if(await Notification.requestPermission()!=='granted')throw Error('servono le notifiche: consentile per questa pagina');
+   await navigator.serviceWorker.register('sw.js');const sw=await navigator.serviceWorker.ready;
+   const v=await sw.pushManager.getSubscription();if(v)await v.unsubscribe();
+   const a=(await sw.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:un(c.v)})).toJSON();
+   const push=JSON.stringify({endpoint:a.endpoint,...a.keys});
+   const k=await navigator.credentials.create({publicKey:{rp:{name:'pnq',id:location.hostname},user:{id:crypto.getRandomValues(new Uint8Array(16)),name:'pnq',displayName:'pnq'},challenge:crypto.getRandomValues(new Uint8Array(32)),pubKeyCredParams:[{type:'public-key',alg:-7}],authenticatorSelection:{authenticatorAttachment:'platform',residentKey:'preferred',userVerification:'required'}}});
+   const pub=b64(k.response.getPublicKey());
+   localStorage.setItem('pnq',JSON.stringify({...c,id:k.id}));
+   await manda(c,{id:k.id,pub,push,mac:await mac(c.k,k.id+'|'+pub+'|'+push)});
+   history.replaceState(null,'',location.pathname);fine('Impronta attiva','Fatto. Controlla sul PC che la configurazione sia salvata.')});return}
+ const c=JSON.parse(localStorage.getItem('pnq')||'null');
+ if(!p.get('r'))return fine('Conferma pnq',c?'Nessuna richiesta. Apri la notifica quando arriva.':'Impronta non ancora attivata su questo telefono.');
+ if(!c)return fine('Telefono non attivato','Apri la notifica con lo stesso browser usato per attivare l\u2019impronta.');
+ let t;try{const b=un(p.get('r'));t=await crypto.subtle.decrypt({name:'AES-GCM',iv:b.slice(0,12)},await crypto.subtle.importKey('raw',un(c.k),'AES-GCM',false,['decrypt']),b.slice(12))}catch(e){return fine('Richiesta non valida','Non arriva dal tuo pnq. Non approvare nulla.')}
+ const d=JSON.parse(D.decode(t)),resta=()=>d.scade*1000-Date.now();
+ if(resta()<=0)return fine('Richiesta scaduta','Rilancia il comando, oppure usa il codice a 6 cifre.');
+ dico('Salvare questa modifica?',(d.db||'(nessun database)')+' su '+d.conn+' \u00b7 '+d.istruzioni+(d.istruzioni===1?' istruzione':' istruzioni')+(d.tagliato?' \u00b7 testo lungo, qui vedi solo l\u2019inizio':''));
+ $('q').textContent=d.sql;$('q').hidden=false;$('ok').textContent='Conferma con l\u2019impronta';
+ const h=await crypto.subtle.digest('SHA-256',t);
+ const s=setTimeout(()=>fine('Richiesta scaduta','Rilancia il comando, oppure usa il codice a 6 cifre.'),resta());
+ premi($('ok'),async()=>{const k=await navigator.credentials.get({publicKey:{challenge:h,rpId:location.hostname,allowCredentials:[{type:'public-key',id:un(c.id)}],userVerification:'required'}});
+  await manda(c,{id:k.id,client:b64(k.response.clientDataJSON),auth:b64(k.response.authenticatorData),sig:b64(k.response.signature)});clearTimeout(s);fine('Confermata','Inviata al PC.')});
+ premi($('no'),async()=>{await manda(c,{no:await mac(c.k,'no'+b64(h))});clearTimeout(s);fine('Rifiutata','La modifica non viene salvata.')});
+}
+avvia().catch(e=>fine('Errore',e.message));addEventListener('hashchange',()=>location.reload());
+</script></body></html>
