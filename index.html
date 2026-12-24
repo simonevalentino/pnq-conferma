@@ -29,9 +29,14 @@ async function avvia(){
    const push=JSON.stringify({endpoint:a.endpoint,...a.keys});
    const k=await navigator.credentials.create({publicKey:{rp:{name:'pnq',id:location.hostname},user:{id:crypto.getRandomValues(new Uint8Array(16)),name:'pnq',displayName:'pnq'},challenge:crypto.getRandomValues(new Uint8Array(32)),pubKeyCredParams:[{type:'public-key',alg:-7}],authenticatorSelection:{authenticatorAttachment:'platform',residentKey:'preferred',userVerification:'required'}}});
    const pub=b64(k.response.getPublicKey());
-   localStorage.setItem('pnq',JSON.stringify({...c,id:k.id}));
-   await manda(c,{id:k.id,pub,push,mac:await mac(c.k,k.id+'|'+pub+'|'+push)});
-   history.replaceState(null,'',location.pathname);fine('Impronta attiva','Fatto. Controlla sul PC che la configurazione sia salvata.')});return}
+   const g=await crypto.subtle.generateKey({name:'ECDH',namedCurve:'P-256'},false,['deriveBits']);
+   const z=await crypto.subtle.deriveBits({name:'ECDH',public:await crypto.subtle.importKey('raw',un(c.p),{name:'ECDH',namedCurve:'P-256'},false,[])},g.privateKey,256);
+   const seg=await mac(b64(z),'pnq'),e=b64(await crypto.subtle.exportKey('raw',g.publicKey));
+   localStorage.setItem('pnq',JSON.stringify({s:c.s,c:c.c,k:seg,id:k.id}));
+   await manda(c,{e,id:k.id,pub,push,mac:await mac(seg,k.id+'|'+pub+'|'+push)});
+   const h=new Uint8Array(await crypto.subtle.digest('SHA-256',E.encode([p.get('i'),e,k.id,pub,push].join('|'))));
+   let n=0n;for(const x of h.slice(0,5))n=n<<8n|BigInt(x);let cod='';for(let j=35n;j>=0n;j-=5n)cod+='ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'[Number(n>>j&31n)];
+   history.replaceState(null,'',location.pathname);fine('Manca un passo','Questo \u00e8 il codice di controllo. Comunicalo insieme al codice a 6 cifre della tua app.');$('q').textContent=cod.slice(0,4)+'-'+cod.slice(4);$('q').style.cssText='font-size:2rem;text-align:center;letter-spacing:.06em';$('q').hidden=false});return}
  const c=JSON.parse(localStorage.getItem('pnq')||'null');
  if(!p.get('r'))return fine('Conferma pnq',c?'Nessuna richiesta. Apri la notifica quando arriva.':'Impronta non ancora attivata su questo telefono.');
  if(!c)return fine('Telefono non attivato','Apri la notifica con lo stesso browser usato per attivare l\u2019impronta.');
